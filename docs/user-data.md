@@ -13,6 +13,9 @@ The Pi-hole URL and application password are action parameters and are currently
 stored in `bindings.json` as plain text. Use a dedicated Pi-hole application
 password rather than the web-interface password.
 
+`%APPDATA%\JeffDock\IconPacks` contains imported [icon packs](icon-packs.md),
+one directory per pack. It is created when the first pack is imported.
+
 ## Local application data
 
 `%LOCALAPPDATA%\JeffDock\PluginSettings` contains plugin-level settings and is

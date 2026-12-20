@@ -1,5 +1,8 @@
 # Icon Packs
 
+These are the packs compiled into AJeff. Packs can also be distributed
+separately as `.jeffpack` files; see [Icon packs](../../../../docs/icon-packs.md).
+
 Each immediate subdirectory is an icon pack. A pack contains a `pack.json`
 manifest and one or more category directories containing square PNG or JPEG files.
 

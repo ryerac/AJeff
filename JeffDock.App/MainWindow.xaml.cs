@@ -433,7 +433,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
 
-        var dialog = new IconLibraryDialog(_iconLibraryCatalog.Icons) { Owner = this };
+        var dialog = new IconLibraryDialog(_iconLibraryCatalog) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.SelectedImageBytes is not { } imageBytes)
         {
             return;
@@ -535,7 +535,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         string? imagePath = null;
         if (useLibrary)
         {
-            var picker = new IconLibraryDialog(_iconLibraryCatalog.Icons) { Owner = this };
+            var picker = new IconLibraryDialog(_iconLibraryCatalog) { Owner = this };
             if (picker.ShowDialog() != true || picker.SelectedImageBytes is not { } selectedBytes)
             {
                 return;

@@ -3,24 +3,37 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Resources;
-using System.Text.Json;
-using System.Windows.Media.Imaging;
 
 namespace JeffDock.App.Icons;
 
 internal sealed class IconLibraryCatalog
 {
     private const string ResourcePrefix = "assets/icons/packs/";
-    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".png", ".jpg", ".jpeg", ".svg",
     };
 
-    public IReadOnlyList<IconLibraryItem> Icons { get; }
+    private readonly IReadOnlyList<IconLibraryItem> _bundledIcons;
+    private readonly HashSet<string> _bundledPackIds;
+    private readonly string _userPacksDirectory;
 
-    public IconLibraryCatalog()
+    public IReadOnlyList<IconLibraryItem> Icons { get; private set; }
+
+    /// <param name="userPacksDirectory">
+    /// Where imported packs live, one directory per pack. Defaults to
+    /// %APPDATA%\JeffDock\IconPacks.
+    /// </param>
+    public IconLibraryCatalog(string? userPacksDirectory = null)
     {
-        Icons = LoadIcons(typeof(IconLibraryCatalog).Assembly);
+        _userPacksDirectory = userPacksDirectory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "JeffDock",
+            "IconPacks");
+        _bundledIcons = LoadIcons(ReadBundledPackFiles(typeof(IconLibraryCatalog).Assembly));
+        _bundledPackIds = _bundledIcons.Select(icon => icon.PackId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Icons = _bundledIcons;
+        ReloadUserPacks();
     }
 
     public IconLibraryItem? FindIcon(string iconId)
@@ -28,28 +41,85 @@ internal sealed class IconLibraryCatalog
         return Icons.FirstOrDefault(icon => string.Equals(icon.Id, iconId, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static IReadOnlyList<IconLibraryItem> LoadIcons(Assembly assembly)
+    /// <summary>Installs a .jeffpack archive, replacing any earlier version of the same pack.</summary>
+    public InstalledIconPack ImportPack(string archivePath)
     {
-        var resources = ReadPackResources(assembly);
-        var manifests = resources
-            .Where(resource => resource.Key.EndsWith("/pack.json", StringComparison.OrdinalIgnoreCase))
+        var pack = IconPackInstaller.Install(archivePath, _userPacksDirectory, _bundledPackIds);
+        ReloadUserPacks();
+        return pack;
+    }
+
+    private void ReloadUserPacks()
+    {
+        var userIcons = LoadIcons(ReadUserPackFiles(_userPacksDirectory))
+            .Where(icon => !_bundledPackIds.Contains(icon.PackId));
+        Icons = Sort(_bundledIcons.Concat(userIcons));
+    }
+
+    /// <param name="files">Pack files keyed by "pack/category/file" path.</param>
+    private static IReadOnlyList<IconLibraryItem> LoadIcons(Dictionary<string, byte[]> files)
+    {
+        var manifests = files
+            .Where(file => GetPathParts(file.Key) is [_, var name] && name.Equals("pack.json", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(
-                resource => GetPathParts(resource.Key)[0],
-                resource => ReadManifest(resource.Value),
+                file => GetPathParts(file.Key)[0],
+                file => IconPackManifest.Read(file.Value),
                 StringComparer.OrdinalIgnoreCase);
 
-        return resources
-            .Where(resource => ImageExtensions.Contains(Path.GetExtension(resource.Key)))
-            .Select(resource => CreateItem(resource.Key, resource.Value, manifests))
+        return Sort(files
+            .Where(file => ImageExtensions.Contains(Path.GetExtension(file.Key)))
+            .Select(file => CreateItem(file.Key, file.Value, manifests))
             .Where(item => item is not null)
-            .Cast<IconLibraryItem>()
+            .Cast<IconLibraryItem>());
+    }
+
+    private static IReadOnlyList<IconLibraryItem> Sort(IEnumerable<IconLibraryItem> icons)
+    {
+        return icons
             .OrderBy(item => item.PackName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.Category, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
 
-    private static Dictionary<string, byte[]> ReadPackResources(Assembly assembly)
+    private static Dictionary<string, byte[]> ReadUserPackFiles(string directory)
+    {
+        var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!Directory.Exists(directory))
+            {
+                return result;
+            }
+
+            foreach (var packDirectory in Directory.EnumerateDirectories(directory))
+            {
+                var packName = Path.GetFileName(packDirectory);
+                if (packName.StartsWith('.'))
+                {
+                    continue; // An import that was interrupted part-way.
+                }
+
+                foreach (var file in Directory.EnumerateFiles(packDirectory, "*", SearchOption.AllDirectories))
+                {
+                    var relative = Path.GetRelativePath(packDirectory, file).Replace('\\', '/');
+                    if (ImageExtensions.Contains(Path.GetExtension(file))
+                        || relative.Equals("pack.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        result[$"{packName}/{relative}"] = File.ReadAllBytes(file);
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Imported packs are optional; an unreadable folder must not stop the app starting.
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, byte[]> ReadBundledPackFiles(Assembly assembly)
     {
         var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var resourceName in assembly.GetManifestResourceNames().Where(name => name.EndsWith(".g.resources", StringComparison.OrdinalIgnoreCase)))
@@ -77,7 +147,7 @@ internal sealed class IconLibraryCatalog
 
                 if (bytes is not null)
                 {
-                    result[key.Replace('\\', '/')] = bytes;
+                    result[key.Replace('\\', '/')[ResourcePrefix.Length..]] = bytes;
                 }
             }
         }
@@ -98,11 +168,11 @@ internal sealed class IconLibraryCatalog
     }
 
     private static IconLibraryItem? CreateItem(
-        string resourcePath,
+        string path,
         byte[] imageBytes,
         IReadOnlyDictionary<string, IconPackManifest> manifests)
     {
-        var parts = GetPathParts(resourcePath);
+        var parts = GetPathParts(path);
         if (parts.Length < 3)
         {
             return null;
@@ -117,7 +187,7 @@ internal sealed class IconLibraryCatalog
 
         try
         {
-            var isVector = Path.GetExtension(resourcePath).Equals(".svg", StringComparison.OrdinalIgnoreCase);
+            var isVector = Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase);
             var previewBytes = isVector
                 ? SvgIconRenderer.RenderPng(imageBytes, "#FFFFFF", null, size: 72)
                 : imageBytes;
@@ -139,36 +209,14 @@ internal sealed class IconLibraryCatalog
         }
     }
 
-    private static string[] GetPathParts(string resourcePath)
+    private static string[] GetPathParts(string path)
     {
-        return resourcePath[ResourcePrefix.Length..]
-            .Split('/', StringSplitOptions.RemoveEmptyEntries);
-    }
-
-    private static IconPackManifest ReadManifest(byte[] bytes)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<IconPackManifest>(bytes, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-            }) ?? new IconPackManifest();
-        }
-        catch (JsonException)
-        {
-            return new IconPackManifest();
-        }
+        return path.Split('/', StringSplitOptions.RemoveEmptyEntries);
     }
 
     private static string ToDisplayName(string value)
     {
         var words = value.Replace('-', ' ').Replace('_', ' ');
         return CultureInfo.CurrentCulture.TextInfo.ToTitleCase(words);
-    }
-
-    private sealed class IconPackManifest
-    {
-        public string? Id { get; init; }
-        public string? Name { get; init; }
     }
 }

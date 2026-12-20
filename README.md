@@ -40,7 +40,8 @@ The name is a small chain of wordplay: AJAZZ → jazz → Jazzy Jeff → AJeff. 
 - Configure buttons, dial presses, and dial turns.
 - Assign audio, media, keyboard, system, and scene actions.
 - Create multiple scenes and switch between them from the device.
-- Use bundled, custom, recoloured, and state-aware icons.
+- Use bundled, custom, recoloured, and state-aware icons, or
+  [import icon packs](docs/icon-packs.md).
 - Copy, paste, reset, and keyboard-edit controls.
 - Manage brightness and automatic display sleep.
 - Monitor live CPU, RAM, and Pi-hole statistics.
@@ -84,6 +85,21 @@ AJeff currently bundles a small set of trusted, in-process plugins:
 
 Plugins run with the same permissions as AJeff. The included plugins live in this
 repository; external plugins can also be loaded from `%LOCALAPPDATA%\JeffDock\Plugins`.
+
+## Icon packs
+
+Alongside the bundled icons, AJeff can import extra icon packs distributed as
+`.jeffpack` files. Open the **Icon Library**, choose **Import pack…**, and pick
+the file; the pack then appears in the **Pack** list.
+
+Available packs:
+
+- **[Truck Sim (ETS2 / ATS)](https://github.com/ryerac/ajeff-ETS2-IconPack)** —
+  76 icons for Euro Truck Simulator 2 and American Truck Simulator, each with
+  on and off versions.
+
+See [Icon packs](docs/icon-packs.md) for where packs are stored and how to make
+your own.
 
 ## Project status
 

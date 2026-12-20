@@ -22,6 +22,12 @@
                           AutomationProperties.Name="Icon category"
                           Width="180"
                           SelectionChanged="FilterComboBox_OnSelectionChanged" />
+                <Button x:Name="ImportPackButton"
+                        Content="Import pack…"
+                        Padding="10,3"
+                        Margin="20,0,0,0"
+                        ToolTip="Add icons from a .jeffpack file"
+                        Click="ImportPackButton_OnClick" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <TextBlock Text="Search" Width="42" VerticalAlignment="Center" />

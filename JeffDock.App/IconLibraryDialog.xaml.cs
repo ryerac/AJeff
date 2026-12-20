@@ -1,33 +1,73 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using JeffDock.App.Icons;
+using Microsoft.Win32;
 
 namespace JeffDock.App;
 
 public partial class IconLibraryDialog : Window
 {
     private const int PageSize = 96;
-    private readonly IReadOnlyList<IconLibraryItem> _icons;
+    private readonly IconLibraryCatalog _catalog;
+    private IReadOnlyList<IconLibraryItem> _icons;
     private int _pageIndex;
 
     public IconLibraryItem? SelectedIcon { get; private set; }
     public byte[]? SelectedImageBytes { get; private set; }
 
-    public IconLibraryDialog(IReadOnlyList<IconLibraryItem> icons)
+    internal IconLibraryDialog(IconLibraryCatalog catalog)
     {
         InitializeComponent();
-        _icons = icons;
+        _catalog = catalog;
+        _icons = catalog.Icons;
+        LoadPacks(selectPackId: null);
+    }
 
-        var packs = icons
+    private void LoadPacks(string? selectPackId)
+    {
+        var packs = _icons
             .Select(icon => new IconPackChoice(icon.PackId, icon.PackName))
             .DistinctBy(pack => pack.Id, StringComparer.OrdinalIgnoreCase)
             .OrderBy(pack => pack.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
         PackComboBox.ItemsSource = packs;
-        PackComboBox.SelectedIndex = packs.Count > 0 ? 0 : -1;
+        var selected = packs.FindIndex(pack => string.Equals(pack.Id, selectPackId, StringComparison.OrdinalIgnoreCase));
+        PackComboBox.SelectedIndex = selected >= 0 ? selected : packs.Count > 0 ? 0 : -1;
+    }
+
+    private void ImportPackButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog
+        {
+            Title = "Import icon pack",
+            Filter = $"AJeff icon packs (*{IconPackInstaller.FileExtension};*.zip)|*{IconPackInstaller.FileExtension};*.zip|All files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (picker.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var pack = _catalog.ImportPack(picker.FileName);
+            _icons = _catalog.Icons;
+            SearchTextBox.Text = string.Empty;
+            LoadPacks(pack.Id);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(
+                this,
+                $"The icon pack could not be imported.\n\n{exception.Message}",
+                "Import icon pack",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     private void FilterComboBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
